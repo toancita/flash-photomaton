@@ -1,55 +1,66 @@
 'use strict';
 
-const $ = id => document.getElementById(id);
+const getElement = id => document.getElementById(id);
+
 const layouts = [
     {
         id: "duo",
         name: "Dúo",
-        count: 2,
+        photoCount: 2,
         columns: 1,
         price: 2,
-        w: 720,
-        photoW: 600,
-        photoH: 450
+        width: 720,
+        photoWidth: 600,
+        photoHeight: 450
     },
     {
         id: "classic",
         name: "Clásica",
-        count: 3,
+        photoCount: 3,
         columns: 1,
         price: 3,
-        w: 720,
-        photoW: 600,
-        photoH: 450
+        width: 720,
+        photoWidth: 600,
+        photoHeight: 450
     },
     {
         id: "long",
         name: "Larga",
-        count: 4,
+        photoCount: 4,
         columns: 1,
         price: 4,
-        w: 720,
-        photoW: 600,
-        photoH: 450
+        width: 720,
+        photoWidth: 600,
+        photoHeight: 450
     },
     {
         id: "grid",
         name: "Cuadrícula",
-        count: 4,
+        photoCount: 4,
         columns: 2,
         price: 4,
-        w: 1168,
-        photoW: 510,
-        photoH: 510
+        width: 1168,
+        photoWidth: 510,
+        photoHeight: 510
     }
 ];
-const swatches = ["#fff8ec", "#f3c9d7", "#dfd0f4", "#cce3d4", "#ffcd85", "#282229"];
+
+const swatches = [
+    "#fff8ec",
+    "#f3c9d7",
+    "#dfd0f4",
+    "#cce3d4",
+    "#ffcd85",
+    "#282229"
+];
+
 const filters = [
     ["original", "none"],
     ["b&n", "grayscale(1)"],
     ["álbum viejo", "sepia(.55) contrast(.87) saturate(.85)"],
     ["soft focus", "brightness(1.07) contrast(.88) saturate(.8)"]
 ];
+
 const decorations = [
     ["ninguna", "none"],
     ["♡ corazones", "hearts"],
@@ -57,625 +68,1213 @@ const decorations = [
     ["✳ flores", "flowers"]
 ];
 
+// Editor state
 const state = {
     layoutId: "classic",
     photos: Array(4).fill(null),
-    border: swatches[0],
+    borderColor: swatches[0],
     filter: "none",
-    decor: "none",
+    decoration: "none",
     caption: "",
-    withDate: true,
-    selected: -1,
-    coins: 0,
-    paid: false
+    includeDate: true,
+    selectedPhotoIndex: -1,
+    insertedCoins: 0,
+    isPaid: false
 };
-const canvas = $("preview"), ctx = canvas.getContext("2d");
-const layout = () => layouts.find(x => x.id === state.layoutId);
-const photoCount = () => state.photos.slice(0, layout().count).filter(Boolean).length;
-const allReady = () => photoCount() === layout().count;
-let pendingSlot = null, dragIndex = null, loadQueue = Promise.resolve();
 
-function changed() {
-    state.paid = false;
-    state.coins = 0;
+const canvas = getElement("preview");
+const ctx = canvas.getContext("2d");
+
+const getCurrentLayout = () => layouts.find(
+    option => option.id === state.layoutId
+);
+
+const getLoadedPhotoCount = () => state.photos
+    .slice(0, getCurrentLayout().photoCount)
+    .filter(Boolean)
+    .length;
+
+const areAllPhotosReady = () =>
+    getLoadedPhotoCount() === getCurrentLayout().photoCount;
+
+let pendingUploadSlotIndex = null;
+let draggedPhotoIndex = null;
+let loadQueue = Promise.resolve();
+
+function onPrintChanged() {
+    state.isPaid = false;
+    state.insertedCoins = 0;
     render();
 }
 
-function makeControls() {
-    $("layouts").innerHTML = layouts.map(l => `<button class="layout-btn" data-layout="${l.id}" aria-pressed="false"><span class="layout-icon ${l.id === "grid" ? "grid" : l.id === "duo" ? "duo" : ""}">${Array(l.count).fill("<span></span>").join("")}</span>${l.name}</button>`).join("");
-    $("swatches").innerHTML = swatches.map((c, i) => `<button class="swatch" data-color="${c}" aria-label="${["Marfil", "Rosa", "Lavanda", "Menta", "Melocotón", "Negro"][i]}" aria-pressed="false" style="background:${c};--check:${i === 5 ? "#fff" : "#4f3934"}"></button>`).join("") + '<label class="color-control" title="Color personalizado">+<input id="customColor" type="color" value="#fff8ec" aria-label="Elegir color personalizado"></label>';
-    $("filters").innerHTML = filters.map(([n, v]) => `<button class="pill" data-filter="${v}" aria-pressed="false">${n}</button>`).join("");
-    $("decorations").innerHTML = decorations.map(([n, v]) => `<button class="pill" data-decor="${v}" aria-pressed="false">${n}</button>`).join("");
-    $("layouts").addEventListener("click", e => {
-        const b = e.target.closest("[data-layout]");
-        if (!b || b.dataset.layout === state.layoutId) {
+// Customization controls
+function initializeControls() {
+    const swatchLabels = [
+        "Marfil",
+        "Rosa",
+        "Lavanda",
+        "Menta",
+        "Melocotón",
+        "Negro"
+    ];
+
+    getElement("layouts").innerHTML = layouts.map(option => {
+        const iconClass = option.id === "grid" || option.id === "duo"
+            ? option.id
+            : "";
+
+        const photoIcons = Array(option.photoCount)
+            .fill("<span></span>")
+            .join("");
+
+        return `<button class="layout-btn" data-layout="${option.id}" aria-pressed="false">` +
+            `<span class="layout-icon ${iconClass}">${photoIcons}</span>${option.name}</button>`;
+    }).join("");
+
+    const swatchButtons = swatches.map((color, index) => {
+        const label = swatchLabels[index];
+        const checkColor = index === 5 ? "#fff" : "#4f3934";
+
+        return `<button class="swatch" data-color="${color}" aria-label="${label}" ` +
+            `aria-pressed="false" style="background:${color};--check:${checkColor}"></button>`;
+    }).join("");
+
+    const customColorControl =
+        '<label class="color-control" title="Color personalizado">+' +
+        '<input id="customColor" type="color" value="#fff8ec" aria-label="Elegir color personalizado">' +
+        '</label>';
+
+    getElement("swatches").innerHTML = swatchButtons + customColorControl;
+
+    getElement("filters").innerHTML = filters.map(([label, value]) =>
+        `<button class="pill" data-filter="${value}" aria-pressed="false">${label}</button>`
+    ).join("");
+
+    getElement("decorations").innerHTML = decorations.map(([label, value]) =>
+        `<button class="pill" data-decor="${value}" aria-pressed="false">${label}</button>`
+    ).join("");
+
+    getElement("layouts").addEventListener("click", event => {
+        const button = event.target.closest("[data-layout]");
+
+        if (!button || button.dataset.layout === state.layoutId) {
             return;
         }
-        state.layoutId = b.dataset.layout;
-        state.selected = -1;
-        changed();
+
+        state.layoutId = button.dataset.layout;
+        state.selectedPhotoIndex = -1;
+
+        onPrintChanged();
     });
-    $("swatches").addEventListener("click", e => {
-        const b = e.target.closest("[data-color]");
-        if (b) {
-            state.border = b.dataset.color;
-            $("customColor").value = state.border;
-            changed();
+
+    getElement("swatches").addEventListener("click", event => {
+        const button = event.target.closest("[data-color]");
+
+        if (button) {
+            state.borderColor = button.dataset.color;
+            getElement("customColor").value = state.borderColor;
+
+            onPrintChanged();
         }
     });
-    $("customColor").addEventListener("input", e => {
-        state.border = e.target.value.toLowerCase();
-        changed();
+
+    getElement("customColor").addEventListener("input", event => {
+        state.borderColor = event.target.value.toLowerCase();
+
+        onPrintChanged();
     });
-    $("filters").addEventListener("click", e => {
-        const b = e.target.closest("[data-filter]");
-        if (b) {
-            state.filter = b.dataset.filter;
-            changed();
+
+    getElement("filters").addEventListener("click", event => {
+        const button = event.target.closest("[data-filter]");
+
+        if (button) {
+            state.filter = button.dataset.filter;
+
+            onPrintChanged();
         }
     });
-    $("decorations").addEventListener("click", e => {
-        const b = e.target.closest("[data-decor]");
-        if (b) {
-            state.decor = b.dataset.decor;
-            changed();
+
+    getElement("decorations").addEventListener("click", event => {
+        const button = event.target.closest("[data-decor]");
+
+        if (button) {
+            state.decoration = button.dataset.decor;
+
+            onPrintChanged();
         }
     });
 }
 
 function updateControlButtons() {
-    document.querySelectorAll("[data-layout]").forEach(b => setActive(b, b.dataset.layout === state.layoutId));
-    document.querySelectorAll("[data-color]").forEach(b => setActive(b, b.dataset.color === state.border));
-    document.querySelectorAll("[data-filter]").forEach(b => setActive(b, b.dataset.filter === state.filter));
-    document.querySelectorAll("[data-decor]").forEach(b => setActive(b, b.dataset.decor === state.decor));
-    $("charCount").textContent = state.caption.length + "/28";
+    document.querySelectorAll("[data-layout]").forEach(button => {
+        setActive(button, button.dataset.layout === state.layoutId);
+    });
+
+    document.querySelectorAll("[data-color]").forEach(button => {
+        setActive(button, button.dataset.color === state.borderColor);
+    });
+
+    document.querySelectorAll("[data-filter]").forEach(button => {
+        setActive(button, button.dataset.filter === state.filter);
+    });
+
+    document.querySelectorAll("[data-decor]").forEach(button => {
+        setActive(button, button.dataset.decor === state.decoration);
+    });
+
+    getElement("charCount").textContent = state.caption.length + "/28";
 }
 
-function setActive(el, active) {
-    el.classList.toggle("active", active);
-    el.setAttribute("aria-pressed", active ? "true" : "false");
+function setActive(element, isActive) {
+    element.classList.toggle("active", isActive);
+    element.setAttribute("aria-pressed", isActive ? "true" : "false");
 }
 
 function renderSlots() {
-    const l = layout(), slots = $("slots");
-    slots.style.setProperty("--count", l.count);
+    const currentLayout = getCurrentLayout();
+    const slots = getElement("slots");
+
+    slots.style.setProperty("--count", currentLayout.photoCount);
     slots.innerHTML = "";
-    for (let i = 0; i < l.count; i++) {
-        const p = state.photos[i], el = document.createElement("div");
-        el.className = "slot" + (p ? " filled" : "") + (state.selected === i ? " selected" : "");
-        el.dataset.index = i;
-        if (p) {
-            const im = new Image();
-            im.src = p.url;
-            im.alt = "Foto " + (i + 1);
-            im.style.filter = state.filter;
-            im.style.transform = `scale(${p.zoom}) rotate(${p.rotation}deg)`;
-            el.append(im);
-            const select = document.createElement("button");
-            select.className = "slot-camera";
-            select.type = "button";
-            select.setAttribute("aria-label", "Ajustar foto " + (i + 1));
-            select.addEventListener("click", () => {
-                state.selected = i;
+
+    for (let slotIndex = 0; slotIndex < currentLayout.photoCount; slotIndex++) {
+        const photo = state.photos[slotIndex];
+        const slotElement = document.createElement("div");
+
+        slotElement.className = "slot" +
+            (photo ? " filled" : "") +
+            (state.selectedPhotoIndex === slotIndex ? " selected" : "");
+
+        slotElement.dataset.index = slotIndex;
+
+        if (photo) {
+            const previewImage = new Image();
+
+            previewImage.src = photo.dataUrl;
+            previewImage.alt = "Foto " + (slotIndex + 1);
+            previewImage.style.filter = state.filter;
+            previewImage.style.transform = `scale(${photo.zoom}) rotate(${photo.rotation}deg)`;
+
+            slotElement.append(previewImage);
+
+            const selectButton = document.createElement("button");
+
+            selectButton.className = "slot-camera";
+            selectButton.type = "button";
+
+            selectButton.setAttribute(
+                "aria-label",
+                "Ajustar foto " + (slotIndex + 1)
+            );
+
+            selectButton.addEventListener("click", () => {
+                state.selectedPhotoIndex = slotIndex;
                 render();
             });
-            el.append(select);
-            const num = document.createElement("span");
-            num.className = "slot-num";
-            num.textContent = i + 1;
-            el.append(num);
-            const del = document.createElement("button");
-            del.className = "slot-delete";
-            del.textContent = "×";
-            del.title = "Quitar foto";
-            del.setAttribute("aria-label", "Quitar foto " + (i + 1));
-            del.addEventListener("click", e => {
-                e.stopPropagation();
-                state.photos[i] = null;
-                if (state.selected === i) {
-                    state.selected = -1;
+
+            slotElement.append(selectButton);
+
+            const slotNumber = document.createElement("span");
+
+            slotNumber.className = "slot-num";
+            slotNumber.textContent = slotIndex + 1;
+
+            slotElement.append(slotNumber);
+
+            const deleteButton = document.createElement("button");
+
+            deleteButton.className = "slot-delete";
+            deleteButton.textContent = "×";
+            deleteButton.title = "Quitar foto";
+
+            deleteButton.setAttribute(
+                "aria-label",
+                "Quitar foto " + (slotIndex + 1)
+            );
+
+            deleteButton.addEventListener("click", event => {
+                event.stopPropagation();
+
+                state.photos[slotIndex] = null;
+
+                if (state.selectedPhotoIndex === slotIndex) {
+                    state.selectedPhotoIndex = -1;
                 }
-                changed();
+
+                onPrintChanged();
             });
-            el.append(del);
-            el.draggable = true;
-            el.addEventListener("dragstart", e => {
-                dragIndex = i;
-                e.dataTransfer.effectAllowed = "move";
-                e.dataTransfer.setData("text/plain", String(i));
+
+            slotElement.append(deleteButton);
+            slotElement.draggable = true;
+
+            slotElement.addEventListener("dragstart", event => {
+                draggedPhotoIndex = slotIndex;
+
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", String(slotIndex));
             });
-            el.addEventListener("dragend", () => {
-                dragIndex = null;
-                document.querySelectorAll(".drop-target").forEach(n => n.classList.remove("drop-target"));
+
+            slotElement.addEventListener("dragend", () => {
+                draggedPhotoIndex = null;
+
+                document.querySelectorAll(".drop-target").forEach(target => {
+                    target.classList.remove("drop-target");
+                });
             });
         } else {
             const placeholder = document.createElement("button");
+
             placeholder.className = "slot-camera";
-            placeholder.setAttribute("aria-label", "Subir foto " + (i + 1));
-            placeholder.innerHTML = `<span class="slot-placeholder"><span>+</span>Foto ${i + 1}</span>`;
-            placeholder.addEventListener("click", () => chooseFiles(i));
-            el.append(placeholder);
+
+            placeholder.setAttribute(
+                "aria-label",
+                "Subir foto " + (slotIndex + 1)
+            );
+
+            placeholder.innerHTML = `<span class="slot-placeholder"><span>+</span>Foto ${slotIndex + 1}</span>`;
+
+            placeholder.addEventListener("click", () => chooseFiles(slotIndex));
+
+            slotElement.append(placeholder);
         }
-        el.addEventListener("dragover", e => {
-            e.preventDefault();
-            el.classList.add("drop-target");
+
+        slotElement.addEventListener("dragover", event => {
+            event.preventDefault();
+            slotElement.classList.add("drop-target");
         });
-        el.addEventListener("dragleave", () => el.classList.remove("drop-target"));
-        el.addEventListener("drop", e => {
-            e.preventDefault();
-            e.stopPropagation();
-            el.classList.remove("drop-target");
-            if (e.dataTransfer.files.length) {
-                queueFiles(e.dataTransfer.files, i);
-            } else if (dragIndex !== null && dragIndex !== i) {
-                swap(dragIndex, i);
+
+        slotElement.addEventListener("dragleave", () => {
+            slotElement.classList.remove("drop-target");
+        });
+
+        slotElement.addEventListener("drop", event => {
+            event.preventDefault();
+            event.stopPropagation();
+
+            slotElement.classList.remove("drop-target");
+
+            if (event.dataTransfer.files.length) {
+                queueFiles(event.dataTransfer.files, slotIndex);
+            } else if (
+                draggedPhotoIndex !== null &&
+                draggedPhotoIndex !== slotIndex
+            ) {
+                swapPhotos(draggedPhotoIndex, slotIndex);
             }
         });
-        slots.append(el);
+
+        slots.append(slotElement);
     }
-    const p = state.photos[state.selected], edit = $("slotEdit");
-    edit.classList.toggle("show", state.selected >= 0 && state.selected < l.count && !!p);
-    if (p) {
-        $("editLabel").textContent = "Foto " + (state.selected + 1);
-        $("zoom").value = p.zoom;
-        $("cropX").value = p.x ?? 0;
-        $("cropY").value = p.y ?? 0;
-        $("moveLeft").disabled = state.selected === 0;
-        $("moveRight").disabled = state.selected === l.count - 1;
+
+    const photo = state.photos[state.selectedPhotoIndex];
+    const slotEditor = getElement("slotEdit");
+
+    const hasSelectedPhoto =
+        state.selectedPhotoIndex >= 0 &&
+        state.selectedPhotoIndex < currentLayout.photoCount &&
+        Boolean(photo);
+
+    slotEditor.classList.toggle("show", hasSelectedPhoto);
+
+    if (photo) {
+        getElement("editLabel").textContent = "Foto " + (state.selectedPhotoIndex + 1);
+
+        getElement("zoom").value = photo.zoom;
+        getElement("cropX").value = photo.offsetX ?? 0;
+        getElement("cropY").value = photo.offsetY ?? 0;
+
+        getElement("moveLeft").disabled = state.selectedPhotoIndex === 0;
+        getElement("moveRight").disabled = state.selectedPhotoIndex === currentLayout.photoCount - 1;
     }
 }
 
-function chooseFiles(slot = null) {
-    pendingSlot = slot;
-    $("fileInput").multiple = slot === null;
-    $("fileInput").click();
+function chooseFiles(slotIndex = null) {
+    pendingUploadSlotIndex = slotIndex;
+
+    getElement("fileInput").multiple = slotIndex === null;
+    getElement("fileInput").click();
 }
 
-function note(msg, error = false) {
-    $("slotNote").textContent = msg;
-    $("slotNote").setAttribute("role", error ? "alert" : "status");
+function setSlotNote(message, isError = false) {
+    getElement("slotNote").textContent = message;
+    getElement("slotNote").setAttribute("role", isError ? "alert" : "status");
 }
 
-function swap(from, to) {
-    [state.photos[from], state.photos[to]] = [state.photos[to], state.photos[from]];
-    state.selected = to;
-    changed();
+function swapPhotos(fromIndex, toIndex) {
+    [state.photos[fromIndex], state.photos[toIndex]] = [
+        state.photos[toIndex],
+        state.photos[fromIndex]
+    ];
+
+    state.selectedPhotoIndex = toIndex;
+
+    onPrintChanged();
 }
 
-function queueFiles(files, slot = null) {
-    const copy = Array.from(files);
-    loadQueue = loadQueue.then(() => addFiles(copy, slot)).catch(() => note("No pudimos cargar las fotografías. Prueba con otro archivo.", true));
+function queueFiles(files, slotIndex = null) {
+    const queuedFiles = Array.from(files);
+
+    loadQueue = loadQueue
+        .then(() => addPhotos(queuedFiles, slotIndex))
+        .catch(() => setSlotNote(
+            "No pudimos cargar las fotografías. Prueba con otro archivo.",
+            true
+        ));
 }
 
-function readPhoto(file) {
+function loadPhoto(file) {
     return new Promise((resolve, reject) => {
-        if (!file.type.startsWith("image/") && !/\.(jpe?g|png|webp|gif|avif|bmp|heic|heif|svg)$/i.test(file.name)) {
+        const hasImageType = file.type.startsWith("image/");
+        const hasImageExtension = /\.(jpe?g|png|webp|gif|avif|bmp|heic|heif|svg)$/i.test(file.name);
+
+        if (!hasImageType && !hasImageExtension) {
             return reject(new Error("Formato incompatible"));
         }
-        const url = URL.createObjectURL(file);
-        const image = new Image();
-        image.onload = () => {
+
+        const objectUrl = URL.createObjectURL(file);
+        const sourceImage = new Image();
+
+        sourceImage.onload = () => {
             try {
-                const max = 2400, ratio = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight)), c = document.createElement("canvas");
-                c.width = Math.max(1, Math.round(image.naturalWidth * ratio));
-                c.height = Math.max(1, Math.round(image.naturalHeight * ratio));
-                c.getContext("2d").drawImage(image, 0, 0, c.width, c.height);
-                URL.revokeObjectURL(url);
-                const data = c.toDataURL("image/png"), img = new Image();
-                img.onload = () => resolve({
-                    img, url: data, zoom: 1, rotation: 0, x: 0, y: 0
+                const maxImageDimension = 2400;
+
+                const resizeRatio = Math.min(
+                    1,
+                    maxImageDimension / Math.max(
+                        sourceImage.naturalWidth,
+                        sourceImage.naturalHeight
+                    )
+                );
+
+                const resizeCanvas = document.createElement("canvas");
+
+                resizeCanvas.width = Math.max(
+                    1,
+                    Math.round(sourceImage.naturalWidth * resizeRatio)
+                );
+
+                resizeCanvas.height = Math.max(
+                    1,
+                    Math.round(sourceImage.naturalHeight * resizeRatio)
+                );
+
+                resizeCanvas.getContext("2d").drawImage(
+                    sourceImage,
+                    0,
+                    0,
+                    resizeCanvas.width,
+                    resizeCanvas.height
+                );
+
+                URL.revokeObjectURL(objectUrl);
+
+                const dataUrl = resizeCanvas.toDataURL("image/png");
+                const processedImage = new Image();
+
+                processedImage.onload = () => resolve({
+                    image: processedImage,
+                    dataUrl,
+                    zoom: 1,
+                    rotation: 0,
+                    offsetX: 0,
+                    offsetY: 0
                 });
-                img.onerror = reject;
-                img.src = data;
+
+                processedImage.onerror = reject;
+                processedImage.src = dataUrl;
+
             } catch (error) {
-                URL.revokeObjectURL(url);
+                URL.revokeObjectURL(objectUrl);
                 reject(error);
             }
         };
-        image.onerror = () => {
-            URL.revokeObjectURL(url);
+
+        sourceImage.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
             reject(new Error("No se pudo leer"));
         };
-        image.src = url;
+
+        sourceImage.src = objectUrl;
     });
 }
 
-async function addFiles(list, slot) {
-    if (!list.length) {
+async function addPhotos(files, slotIndex) {
+    if (!files.length) {
         return;
     }
-    let added = 0, failed = 0, remaining = 0;
-    const max = layout().count;
-    note("Cargando fotografías…");
-    for (let j = 0; j < list.length; j++) {
-        const index = slot !== null && j === 0 ? slot : state.photos.slice(0, max).findIndex(v => !v);
-        if (index < 0 || index >= max) {
-            remaining++;
+
+    let addedCount = 0;
+    let failedCount = 0;
+    let skippedCount = 0;
+
+    const slotCount = getCurrentLayout().photoCount;
+
+    setSlotNote("Cargando fotografías…");
+
+    for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
+        const targetIndex = slotIndex !== null && fileIndex === 0
+            ? slotIndex
+            : state.photos.slice(0, slotCount).findIndex(photo => !photo);
+
+        if (targetIndex < 0 || targetIndex >= slotCount) {
+            skippedCount++;
             continue;
         }
+
         try {
-            state.photos[index] = await readPhoto(list[j]);
-            state.selected = index;
-            added++;
+            state.photos[targetIndex] = await loadPhoto(files[fileIndex]);
+            state.selectedPhotoIndex = targetIndex;
+
+            addedCount++;
         } catch {
-            failed++;
+            failedCount++;
         }
     }
-    if (added) {
-        changed();
+
+    if (addedCount) {
+        onPrintChanged();
     }
-    if (failed || remaining) {
-        note([failed ? `${failed} archivo(s) incompatible(s) o dañados.` : "", remaining ? `${remaining} foto(s) no agregadas: no hay espacios libres.` : ""].filter(Boolean).join(" "), true);
+
+    if (failedCount || skippedCount) {
+        const warnings = [
+            failedCount
+                ? `${failedCount} archivo(s) incompatible(s) o dañados.`
+                : "",
+            skippedCount
+                ? `${skippedCount} foto(s) no agregadas: no hay espacios libres.`
+                : ""
+        ].filter(Boolean);
+
+        setSlotNote(warnings.join(" "), true);
     } else {
-        note("Selecciona una foto para ajustar el zoom, girarla o cambiar su posición.");
+        setSlotNote("Selecciona una foto para ajustar el zoom, girarla o cambiar su posición.");
     }
 }
 
-function inkColor(hex) {
-    const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-    return (.299 * r + .587 * g + .114 * b) > 148 ? "#523b42" : "#fce8e6";
+// Canvas renderer
+function getInkColor(hexColor) {
+    const rgbValue = parseInt(hexColor.slice(1), 16);
+
+    const red = (rgbValue >> 16) & 255;
+    const green = (rgbValue >> 8) & 255;
+    const blue = rgbValue & 255;
+
+    const brightness = .299 * red + .587 * green + .114 * blue;
+
+    return brightness > 148 ? "#523b42" : "#fce8e6";
 }
 
-function mix(hex, other, t) {
-    const a = parseInt(hex.slice(1), 16), b = parseInt(other.slice(1), 16), c = i => Math.round(((a >> i) & 255) * (1 - t) + ((b >> i) & 255) * t);
-    return `rgb(${c(16)},${c(8)},${c(0)})`;
+function mixColors(firstColor, secondColor, weight) {
+    const firstRgb = parseInt(firstColor.slice(1), 16);
+    const secondRgb = parseInt(secondColor.slice(1), 16);
+
+    const mixChannel = bitShift => Math.round(
+        ((firstRgb >> bitShift) & 255) * (1 - weight) +
+        ((secondRgb >> bitShift) & 255) * weight
+    );
+
+    return `rgb(${mixChannel(16)},${mixChannel(8)},${mixChannel(0)})`;
 }
 
-function roundedRect(context, x, y, w, h, r) {
+function drawRoundedRectPath(context, x, y, width, height, radius) {
     context.beginPath();
-    context.moveTo(x + r, y);
-    context.arcTo(x + w, y, x + w, y + h, r);
-    context.arcTo(x + w, y + h, x, y + h, r);
-    context.arcTo(x, y + h, x, y, r);
-    context.arcTo(x, y, x + w, y, r);
+    context.moveTo(x + radius, y);
+    context.arcTo(x + width, y, x + width, y + height, radius);
+    context.arcTo(x + width, y + height, x, y + height, radius);
+    context.arcTo(x, y + height, x, y, radius);
+    context.arcTo(x, y, x + width, y, radius);
     context.closePath();
 }
 
-function photoFrame(x, y, w, h, p, idx) {
+function drawPhotoFrame(x, y, width, height, photo, photoIndex) {
     ctx.save();
-    roundedRect(ctx, x, y, w, h, 4);
+
+    drawRoundedRectPath(ctx, x, y, width, height, 4);
     ctx.clip();
-    if (p) {
+
+    if (photo) {
         ctx.fillStyle = "#f4ebe2";
-        ctx.fillRect(x, y, w, h);
-        const swapped = p.rotation % 180 !== 0, iw = swapped ? p.img.naturalHeight : p.img.naturalWidth, ih = swapped ? p.img.naturalWidth : p.img.naturalHeight, scale = Math.max(w / iw, h / ih) * p.zoom;
-        ctx.translate(x + w / 2 + Math.max(0, iw * scale - w) / 2 * (p.x ?? 0), y + h / 2 + Math.max(0, ih * scale - h) / 2 * (p.y ?? 0));
-        ctx.rotate(p.rotation * Math.PI / 180);
+        ctx.fillRect(x, y, width, height);
+
+        const hasSwappedDimensions = photo.rotation % 180 !== 0;
+
+        const imageWidth = hasSwappedDimensions
+            ? photo.image.naturalHeight
+            : photo.image.naturalWidth;
+
+        const imageHeight = hasSwappedDimensions
+            ? photo.image.naturalWidth
+            : photo.image.naturalHeight;
+
+        const scale = Math.max(
+            width / imageWidth,
+            height / imageHeight
+        ) * photo.zoom;
+
+        // Crop controls are normalized to the range [-1, 1].
+        const offsetX = Math.max(
+            0,
+            imageWidth * scale - width
+        ) / 2 * (photo.offsetX ?? 0);
+
+        const offsetY = Math.max(
+            0,
+            imageHeight * scale - height
+        ) / 2 * (photo.offsetY ?? 0);
+
+        ctx.translate(
+            x + width / 2 + offsetX,
+            y + height / 2 + offsetY
+        );
+
+        ctx.rotate(photo.rotation * Math.PI / 180);
         ctx.filter = state.filter;
-        ctx.drawImage(p.img, -p.img.naturalWidth * scale / 2, -p.img.naturalHeight * scale / 2, p.img.naturalWidth * scale, p.img.naturalHeight * scale);
+
+        const scaledWidth = photo.image.naturalWidth * scale;
+        const scaledHeight = photo.image.naturalHeight * scale;
+
+        ctx.drawImage(
+            photo.image,
+            -scaledWidth / 2,
+            -scaledHeight / 2,
+            scaledWidth,
+            scaledHeight
+        );
+
         ctx.filter = "none";
+
     } else {
-        const g = ctx.createLinearGradient(x, y, x + w, y + h);
-        g.addColorStop(0, mix(state.border, "#796476", .54));
-        g.addColorStop(1, mix(state.border, "#443340", .68));
-        ctx.fillStyle = g;
-        ctx.fillRect(x, y, w, h);
+        const placeholderGradient = ctx.createLinearGradient(
+            x,
+            y,
+            x + width,
+            y + height
+        );
+
+        placeholderGradient.addColorStop(
+            0,
+            mixColors(state.borderColor, "#796476", .54)
+        );
+
+        placeholderGradient.addColorStop(
+            1,
+            mixColors(state.borderColor, "#443340", .68)
+        );
+
+        ctx.fillStyle = placeholderGradient;
+        ctx.fillRect(x, y, width, height);
+
         ctx.strokeStyle = "#ffffff36";
         ctx.lineWidth = 2;
-        for (let n = -h; n < w; n += 32) {
+
+        for (
+            let stripeOffset = -height;
+            stripeOffset < width;
+            stripeOffset += 32
+        ) {
             ctx.beginPath();
-            ctx.moveTo(x + n, y);
-            ctx.lineTo(x + n + h, y + h);
+            ctx.moveTo(x + stripeOffset, y);
+            ctx.lineTo(x + stripeOffset + height, y + height);
             ctx.stroke();
         }
-        const size = Math.min(w, h) * .17, cx = x + w / 2, cy = y + h / 2 - 12;
+
+        const size = Math.min(width, height) * .17;
+        const centerX = x + width / 2;
+        const centerY = y + height / 2 - 12;
+
         ctx.strokeStyle = "#ffffffae";
         ctx.lineWidth = 4;
-        roundedRect(ctx, cx - size * .62, cy - size * .47, size * 1.24, size * .94, 7);
+
+        drawRoundedRectPath(
+            ctx,
+            centerX - size * .62,
+            centerY - size * .47,
+            size * 1.24,
+            size * .94,
+            7
+        );
+
         ctx.stroke();
+
         ctx.beginPath();
-        ctx.arc(cx, cy, size * .23, 0, 2 * Math.PI);
+        ctx.arc(centerX, centerY, size * .23, 0, 2 * Math.PI);
         ctx.stroke();
+
         ctx.beginPath();
-        ctx.moveTo(cx - size * .30, cy - size * .47);
-        ctx.lineTo(cx - size * .15, cy - size * .67);
-        ctx.lineTo(cx + size * .16, cy - size * .67);
-        ctx.lineTo(cx + size * .30, cy - size * .47);
+        ctx.moveTo(centerX - size * .30, centerY - size * .47);
+        ctx.lineTo(centerX - size * .15, centerY - size * .67);
+        ctx.lineTo(centerX + size * .16, centerY - size * .67);
+        ctx.lineTo(centerX + size * .30, centerY - size * .47);
         ctx.stroke();
+
         ctx.textAlign = "center";
         ctx.font = "500 24px monospace";
         ctx.fillStyle = "#ffffffc7";
-        ctx.fillText("FOTO " + (idx + 1), cx, cy + size * .95);
+
+        ctx.fillText(
+            "FOTO " + (photoIndex + 1),
+            centerX,
+            centerY + size * .95
+        );
     }
+
     ctx.restore();
 }
 
-function heart(x, y, s, col) {
+function drawHeart(x, y, size, color) {
     ctx.save();
+
     ctx.translate(x, y);
-    ctx.fillStyle = col;
+    ctx.fillStyle = color;
+
     ctx.beginPath();
-    ctx.moveTo(0, s * .3);
-    ctx.bezierCurveTo(-s * .65, -s * .07, -s * .37, -s * .69, 0, -s * .25);
-    ctx.bezierCurveTo(s * .37, -s * .69, s * .65, -s * .07, 0, s * .3);
+    ctx.moveTo(0, size * .3);
+
+    ctx.bezierCurveTo(
+        -size * .65,
+        -size * .07,
+        -size * .37,
+        -size * .69,
+        0,
+        -size * .25
+    );
+
+    ctx.bezierCurveTo(
+        size * .37,
+        -size * .69,
+        size * .65,
+        -size * .07,
+        0,
+        size * .3
+    );
+
     ctx.fill();
     ctx.restore();
 }
 
-function star(x, y, s, col) {
+function drawStar(x, y, size, color) {
     ctx.save();
+
     ctx.translate(x, y);
-    ctx.fillStyle = col;
+    ctx.fillStyle = color;
+
     ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-        const a = i * Math.PI / 4 - Math.PI / 2, r = i % 2 === 0 ? s : s * .28;
-        const px = Math.cos(a) * r, py = Math.sin(a) * r;
-        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+
+    for (let pointIndex = 0; pointIndex < 8; pointIndex++) {
+        const angle = pointIndex * Math.PI / 4 - Math.PI / 2;
+        const radius = pointIndex % 2 === 0 ? size : size * .28;
+
+        const pointX = Math.cos(angle) * radius;
+        const pointY = Math.sin(angle) * radius;
+
+        if (pointIndex === 0) {
+            ctx.moveTo(pointX, pointY);
+        } else {
+            ctx.lineTo(pointX, pointY);
+        }
     }
+
     ctx.closePath();
     ctx.fill();
     ctx.restore();
 }
 
-function flower(x, y, s, col) {
+function drawFlower(x, y, size, color) {
     ctx.save();
+
     ctx.translate(x, y);
-    ctx.fillStyle = col;
-    for (let i = 0; i < 6; i++) {
-        const a = i * Math.PI / 3;
+    ctx.fillStyle = color;
+
+    for (let petalIndex = 0; petalIndex < 6; petalIndex++) {
+        const angle = petalIndex * Math.PI / 3;
+
         ctx.beginPath();
-        ctx.ellipse(Math.cos(a) * s * .45, Math.sin(a) * s * .45, s * .35, s * .19, a, 0, Math.PI * 2);
+
+        ctx.ellipse(
+            Math.cos(angle) * size * .45,
+            Math.sin(angle) * size * .45,
+            size * .35,
+            size * .19,
+            angle,
+            0,
+            Math.PI * 2
+        );
+
         ctx.fill();
     }
-    ctx.fillStyle = state.border;
+
+    ctx.fillStyle = state.borderColor;
+
     ctx.beginPath();
-    ctx.arc(0, 0, s * .18, 0, Math.PI * 2);
+    ctx.arc(0, 0, size * .18, 0, Math.PI * 2);
     ctx.fill();
+
     ctx.restore();
 }
 
-function drawDecor(w, h, margin) {
-    if (state.decor === "none") {
+function drawDecorations(width, height, margin) {
+    if (state.decoration === "none") {
         return;
     }
-    const ink = inkColor(state.border), fn = state.decor === "hearts" ? heart : state.decor === "stars" ? star : flower;
-    for (let x = margin * .5, i = 0; x < w; x += w / 7, i++) {
-        fn(x, margin * .48, 20 + (i % 2) * 5, ink);
-        fn(w - x, h - margin * .48, 21 - (i % 2) * 4, ink);
+
+    const decorationColor = getInkColor(state.borderColor);
+
+    const drawShape = {
+        hearts: drawHeart,
+        stars: drawStar,
+        flowers: drawFlower
+    }[state.decoration] ?? drawFlower;
+
+    for (
+        let x = margin * .5, decorationIndex = 0;
+        x < width;
+        x += width / 7, decorationIndex++
+    ) {
+        drawShape(
+            x,
+            margin * .48,
+            20 + (decorationIndex % 2) * 5,
+            decorationColor
+        );
+
+        drawShape(
+            width - x,
+            height - margin * .48,
+            21 - (decorationIndex % 2) * 4,
+            decorationColor
+        );
     }
-    for (let y = margin + 87, i = 0; y < h - margin - 65; y += 190, i++) {
-        fn(margin * .5, y, 16 + (i % 2) * 4, ink);
-        fn(w - margin * .5, y + 24, 15 + (i % 2) * 4, ink);
+
+    for (
+        let y = margin + 87, decorationIndex = 0;
+        y < height - margin - 65;
+        y += 190, decorationIndex++
+    ) {
+        drawShape(
+            margin * .5,
+            y,
+            16 + (decorationIndex % 2) * 4,
+            decorationColor
+        );
+
+        drawShape(
+            width - margin * .5,
+            y + 24,
+            15 + (decorationIndex % 2) * 4,
+            decorationColor
+        );
     }
 }
 
 function drawCanvas() {
-    const l = layout(), margin = 60, gap = 28, rows = Math.ceil(l.count / l.columns), footer = state.caption || state.withDate ? 140 : 70;
-    const w = l.w, h = margin + rows * l.photoH + (rows - 1) * gap + footer;
-    canvas.width = w;
-    canvas.height = h;
-    ctx.fillStyle = state.border;
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < l.count; i++) {
-        const column = i % l.columns, row = Math.floor(i / l.columns);
-        photoFrame(margin + column * (l.photoW + gap), margin + row * (l.photoH + gap), l.photoW, l.photoH, state.photos[i], i);
+    const currentLayout = getCurrentLayout();
+
+    const margin = 60;
+    const gap = 28;
+
+    const rowCount = Math.ceil(
+        currentLayout.photoCount / currentLayout.columns
+    );
+
+    const footerHeight = state.caption || state.includeDate
+        ? 140
+        : 70;
+
+    const width = currentLayout.width;
+
+    const height =
+        margin +
+        rowCount * currentLayout.photoHeight +
+        (rowCount - 1) * gap +
+        footerHeight;
+
+    canvas.width = width;
+    canvas.height = height;
+
+    ctx.fillStyle = state.borderColor;
+    ctx.fillRect(0, 0, width, height);
+
+    for (
+        let photoIndex = 0;
+        photoIndex < currentLayout.photoCount;
+        photoIndex++
+    ) {
+        const column = photoIndex % currentLayout.columns;
+        const row = Math.floor(photoIndex / currentLayout.columns);
+
+        const frameX = margin + column * (currentLayout.photoWidth + gap);
+        const frameY = margin + row * (currentLayout.photoHeight + gap);
+
+        drawPhotoFrame(
+            frameX,
+            frameY,
+            currentLayout.photoWidth,
+            currentLayout.photoHeight,
+            state.photos[photoIndex],
+            photoIndex
+        );
     }
-    drawDecor(w, h, margin);
-    const ink = inkColor(state.border);
+
+    drawDecorations(width, height, margin);
+
+    const textColor = getInkColor(state.borderColor);
+    const footerTop = height - footerHeight;
+
     ctx.textAlign = "center";
-    ctx.fillStyle = ink;
-    const y = h - footer;
+    ctx.fillStyle = textColor;
+
     if (state.caption) {
-        let size = 37;
-        ctx.font = `italic 700 ${size}px Georgia,serif`;
-        while (ctx.measureText(state.caption).width > w - 150 && size > 18) {
-            size--;
-            ctx.font = `italic 700 ${size}px Georgia,serif`;
+        let fontSize = 37;
+
+        ctx.font = `italic 700 ${fontSize}px Georgia,serif`;
+
+        while (
+            ctx.measureText(state.caption).width > width - 150 &&
+            fontSize > 18
+        ) {
+            fontSize--;
+
+            ctx.font = `italic 700 ${fontSize}px Georgia,serif`;
         }
-        ctx.fillText(state.caption, w / 2, y + 67);
+
+        ctx.fillText(
+            state.caption,
+            width / 2,
+            footerTop + 67
+        );
     }
-    if (state.withDate) {
-        const d = new Date().toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric" }).replaceAll("/", " · ").replaceAll("-", " · ");
+
+    if (state.includeDate) {
+        const formattedDate = new Date()
+            .toLocaleDateString("es-CL", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric"
+            })
+            .replaceAll("/", " · ")
+            .replaceAll("-", " · ");
+
         ctx.font = "600 23px Arial,sans-serif";
-        ctx.fillText(d, w / 2, y + (state.caption ? 105 : 83));
+
+        ctx.fillText(
+            formattedDate,
+            width / 2,
+            footerTop + (state.caption ? 105 : 83)
+        );
     }
-    canvas.style.aspectRatio = w + "/" + h;
-    $("printDims").textContent = `${w} × ${h} PX`;
+
+    canvas.style.aspectRatio = width + "/" + height;
+
+    getElement("printDims").textContent = `${width} × ${height} PX`;
 }
 
 function render() {
-    const l = layout(), ready = allReady();
+    const currentLayout = getCurrentLayout();
+    const isReady = areAllPhotosReady();
+
     updateControlButtons();
     renderSlots();
     drawCanvas();
-    $("countLabel").textContent = photoCount() + " de " + l.count;
-    $("layoutLabel").textContent = l.count + " fotos";
-    $("price").innerHTML = l.price + " <small>fichas</small>";
-    $("checkoutBtn").disabled = !ready;
-    $("payButtonText").textContent = state.paid ? "↓ Guardar mi tira" : "Imprimir mi tira";
-    $("statusText").textContent = state.paid ? "IMPRESIÓN COMPLETADA" : ready ? "LISTA PARA IMPRIMIR" : `FALTAN ${l.count - photoCount()} FOTO(S)`;
-    $("statusDot").classList.toggle("ready", ready);
+
+    getElement("countLabel").textContent =
+        getLoadedPhotoCount() + " de " + currentLayout.photoCount;
+
+    getElement("layoutLabel").textContent =
+        currentLayout.photoCount + " fotos";
+
+    getElement("price").innerHTML =
+        currentLayout.price + " <small>fichas</small>";
+
+    getElement("checkoutBtn").disabled = !isReady;
+
+    getElement("payButtonText").textContent = state.isPaid
+        ? "↓ Guardar mi tira"
+        : "Imprimir mi tira";
+
+    const missingPhotoCount =
+        currentLayout.photoCount - getLoadedPhotoCount();
+
+    const printStatus = state.isPaid
+        ? "IMPRESIÓN COMPLETADA"
+        : isReady
+            ? "LISTA PARA IMPRIMIR"
+            : `FALTAN ${missingPhotoCount} FOTO(S)`;
+
+    getElement("statusText").textContent = printStatus;
+    getElement("statusDot").classList.toggle("ready", isReady);
 }
 
-function download() {
-    if (!state.paid || !allReady()) {
+function downloadPrint() {
+    if (!state.isPaid || !areAllPhotosReady()) {
         return;
     }
+
     canvas.toBlob(blob => {
         if (!blob) {
-            note("No pudimos crear el archivo. Inténtalo de nuevo.", true);
+            setSlotNote(
+                "No pudimos crear el archivo. Inténtalo de nuevo.",
+                true
+            );
+
             return;
         }
-        const link = document.createElement("a");
-        link.download = "flash-photobooth-" + new Date().toISOString().slice(0, 10) + ".png";
-        const url = URL.createObjectURL(blob);
-        link.href = url;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 3000);
+
+        const downloadLink = document.createElement("a");
+        const downloadUrl = URL.createObjectURL(blob);
+
+        downloadLink.download =
+            "flash-photobooth-" +
+            new Date().toISOString().slice(0, 10) +
+            ".png";
+
+        downloadLink.href = downloadUrl;
+
+        document.body.append(downloadLink);
+        downloadLink.click();
+        downloadLink.remove();
+
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 3000);
+
     }, "image/png");
 }
 
-function updateCoins() {
-    const l = layout();
-    $("coinMessage").textContent = state.coins + " de " + l.price + " fichas";
-    $("coinTrack").innerHTML = Array.from({ length: l.price }, (_, i) => `<span class="${i < state.coins ? "paid" : ""}">${i < state.coins ? "✦" : "·"}</span>`).join("");
-    $("insertCoin").disabled = state.coins >= l.price;
-    $("printNow").disabled = state.coins < l.price;
-    $("insertCoin").textContent = state.coins >= l.price ? "Fichas completas" : "Insertar ficha";
+function updateCoinControls() {
+    const currentLayout = getCurrentLayout();
+
+    getElement("coinMessage").textContent =
+        state.insertedCoins + " de " + currentLayout.price + " fichas";
+
+    getElement("coinTrack").innerHTML = Array.from(
+        { length: currentLayout.price },
+        (_, coinIndex) => {
+            const isInserted = coinIndex < state.insertedCoins;
+
+            return `<span class="${isInserted ? "paid" : ""}">${isInserted ? "✦" : "·"}</span>`;
+        }
+    ).join("");
+
+    const hasEnoughCoins = state.insertedCoins >= currentLayout.price;
+
+    getElement("insertCoin").disabled = hasEnoughCoins;
+    getElement("printNow").disabled = !hasEnoughCoins;
+
+    getElement("insertCoin").textContent = hasEnoughCoins
+        ? "Fichas completas"
+        : "Insertar ficha";
 }
 
 function openCheckout() {
-    if (!allReady()) {
+    if (!areAllPhotosReady()) {
         return;
     }
-    if (state.paid) {
-        download();
+
+    if (state.isPaid) {
+        downloadPrint();
         return;
     }
-    state.coins = 0;
-    $("modalTitle").textContent = "flash!_coin_slot.exe";
-    $("orderSummary").textContent = layout().name + " · " + layout().count + " fotos";
-    $("orderPrice").textContent = layout().price + " fichas";
-    $("paymentScreen").style.display = "block";
-    $("successScreen").style.display = "none";
-    updateCoins();
-    $("checkout").showModal();
+
+    state.insertedCoins = 0;
+
+    const currentLayout = getCurrentLayout();
+
+    getElement("modalTitle").textContent = "flash!_coin_slot.exe";
+
+    getElement("orderSummary").textContent =
+        `${currentLayout.name} · ${currentLayout.photoCount} fotos`;
+
+    getElement("orderPrice").textContent =
+        currentLayout.price + " fichas";
+
+    getElement("paymentScreen").style.display = "block";
+    getElement("successScreen").style.display = "none";
+
+    updateCoinControls();
+
+    getElement("checkout").showModal();
 }
 
 function closeCheckout() {
-    $("checkout").close();
+    getElement("checkout").close();
 }
 
-makeControls();
-$("uploadBtn").addEventListener("click", () => chooseFiles());
-$("fileInput").addEventListener("change", e => {
-    queueFiles(e.target.files, pendingSlot);
-    e.target.value = "";
-    pendingSlot = null;
-});
-const drop = $("dropZone");
-["dragenter", "dragover"].forEach(n => drop.addEventListener(n, e => {
-    e.preventDefault();
-    drop.classList.add("dragover");
-}));
-["dragleave", "drop"].forEach(n => drop.addEventListener(n, e => {
-    e.preventDefault();
-    drop.classList.remove("dragover");
-}));
-drop.addEventListener("drop", e => {
-    if (e.dataTransfer.files.length) {
-        queueFiles(e.dataTransfer.files);
-    }
+// Event bindings
+initializeControls();
+
+getElement("uploadBtn").addEventListener("click", () => {
+    chooseFiles();
 });
 
-$("caption").addEventListener("input", e => {
-    state.caption = e.target.value;
-    changed();
+getElement("fileInput").addEventListener("change", event => {
+    queueFiles(event.target.files, pendingUploadSlotIndex);
+
+    event.target.value = "";
+    pendingUploadSlotIndex = null;
 });
 
-$("dateToggle").addEventListener("change", e => {
-    state.withDate = e.target.checked;
-    changed();
-});
+const dropZone = getElement("dropZone");
 
-$("resetDesign").addEventListener("click", () => {
-    Object.assign(state, {
-        border: swatches[0], filter: "none", decor: "none", caption: "", withDate: true
+["dragenter", "dragover"].forEach(eventName => {
+    dropZone.addEventListener(eventName, event => {
+        event.preventDefault();
+        dropZone.classList.add("dragover");
     });
-    $("caption").value = "";
-    $("dateToggle").checked = true;
-    $("customColor").value = state.border;
-    changed();
 });
 
-$("zoom").addEventListener("input", e => {
-    const p = state.photos[state.selected];
-    if (!p) {
+["dragleave", "drop"].forEach(eventName => {
+    dropZone.addEventListener(eventName, event => {
+        event.preventDefault();
+        dropZone.classList.remove("dragover");
+    });
+});
+
+dropZone.addEventListener("drop", event => {
+    if (event.dataTransfer.files.length) {
+        queueFiles(event.dataTransfer.files);
+    }
+});
+
+getElement("caption").addEventListener("input", event => {
+    state.caption = event.target.value;
+
+    onPrintChanged();
+});
+
+getElement("dateToggle").addEventListener("change", event => {
+    state.includeDate = event.target.checked;
+
+    onPrintChanged();
+});
+
+getElement("resetDesign").addEventListener("click", () => {
+    Object.assign(state, {
+        borderColor: swatches[0],
+        filter: "none",
+        decoration: "none",
+        caption: "",
+        includeDate: true
+    });
+
+    getElement("caption").value = "";
+    getElement("dateToggle").checked = true;
+    getElement("customColor").value = state.borderColor;
+
+    onPrintChanged();
+});
+
+function bindPhotoInput(inputId, property) {
+    getElement(inputId).addEventListener("input", event => {
+        const photo = state.photos[state.selectedPhotoIndex];
+
+        if (!photo) {
+            return;
+        }
+
+        photo[property] = Number(event.target.value);
+
+        onPrintChanged();
+    });
+}
+
+bindPhotoInput("zoom", "zoom");
+bindPhotoInput("cropX", "offsetX");
+bindPhotoInput("cropY", "offsetY");
+
+getElement("replacePhoto").addEventListener("click", () => {
+    if (state.selectedPhotoIndex >= 0) {
+        chooseFiles(state.selectedPhotoIndex);
+    }
+});
+
+getElement("rotate").addEventListener("click", () => {
+    const photo = state.photos[state.selectedPhotoIndex];
+
+    if (!photo) {
         return;
     }
-    p.zoom = Number(e.target.value);
-    changed();
+
+    photo.rotation = (photo.rotation + 90) % 360;
+    photo.offsetX = 0;
+    photo.offsetY = 0;
+
+    onPrintChanged();
 });
 
-$("cropX").addEventListener("input", e => {
-    const p = state.photos[state.selected];
-    if (!p) {
-        return;
-    }
-    p.x = Number(e.target.value);
-    changed();
-});
-
-$("cropY").addEventListener("input", e => {
-    const p = state.photos[state.selected];
-    if (!p) {
-        return;
-    }
-    p.y = Number(e.target.value);
-    changed();
-});
-
-$("replacePhoto").addEventListener("click", () => {
-    if (state.selected >= 0) {
-        chooseFiles(state.selected);
+getElement("moveLeft").addEventListener("click", () => {
+    if (state.selectedPhotoIndex > 0) {
+        swapPhotos(
+            state.selectedPhotoIndex,
+            state.selectedPhotoIndex - 1
+        );
     }
 });
 
-$("rotate").addEventListener("click", () => {
-    const p = state.photos[state.selected];
-    if (!p) {
-        return;
-    }
-    p.rotation = (p.rotation + 90) % 360;
-    p.x = 0;
-    p.y = 0;
-    changed();
-});
-
-$("moveLeft").addEventListener("click", () => {
-    if (state.selected > 0) {
-        swap(state.selected, state.selected - 1);
+getElement("moveRight").addEventListener("click", () => {
+    if (state.selectedPhotoIndex < getCurrentLayout().photoCount - 1) {
+        swapPhotos(
+            state.selectedPhotoIndex,
+            state.selectedPhotoIndex + 1
+        );
     }
 });
 
-$("moveRight").addEventListener("click", () => {
-    if (state.selected < layout().count - 1) {
-        swap(state.selected, state.selected + 1);
+getElement("checkoutBtn").addEventListener("click", openCheckout);
+getElement("closeCheckout").addEventListener("click", closeCheckout);
+getElement("cancelPay").addEventListener("click", closeCheckout);
+getElement("backToEditor").addEventListener("click", closeCheckout);
+
+getElement("checkout").addEventListener("close", () => {
+    if (!state.isPaid) {
+        state.insertedCoins = 0;
     }
 });
 
-$("checkoutBtn").addEventListener("click", openCheckout);
-$("closeCheckout").addEventListener("click", closeCheckout);
-$("cancelPay").addEventListener("click", closeCheckout);
-$("backToEditor").addEventListener("click", closeCheckout);
-$("checkout").addEventListener("close", () => {
-    if (!state.paid) {
-        state.coins = 0;
-    }
-});
+getElement("checkout").addEventListener("click", event => {
+    if (event.target === getElement("checkout")) {
+        const dialogRect = getElement("checkout").getBoundingClientRect();
 
-$("checkout").addEventListener("click", e => {
-    if (e.target === $("checkout")) {
-        const r = $("checkout").getBoundingClientRect();
-        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
+        const isOutsideDialog =
+            event.clientX < dialogRect.left ||
+            event.clientX > dialogRect.right ||
+            event.clientY < dialogRect.top ||
+            event.clientY > dialogRect.bottom;
+
+        if (isOutsideDialog) {
             closeCheckout();
         }
     }
 });
 
-$("insertCoin").addEventListener("click", () => {
-    if (state.coins < layout().price) {
-        state.coins++;
-        updateCoins();
+getElement("insertCoin").addEventListener("click", () => {
+    if (state.insertedCoins < getCurrentLayout().price) {
+        state.insertedCoins++;
+
+        updateCoinControls();
     }
 });
 
-$("printNow").addEventListener("click", () => {
-    if (state.coins < layout().price || !allReady()) {
+getElement("printNow").addEventListener("click", () => {
+    if (
+        state.insertedCoins < getCurrentLayout().price ||
+        !areAllPhotosReady()
+    ) {
         return;
     }
-    state.paid = true;
+
+    state.isPaid = true;
+
     render();
+
     canvas.classList.remove("printing");
+
     void canvas.offsetWidth;
+
     canvas.classList.add("printing");
-    $("modalTitle").textContent = "flash!_print_complete.exe";
-    $("paymentScreen").style.display = "none";
-    $("successScreen").style.display = "block";
+
+    getElement("modalTitle").textContent = "flash!_print_complete.exe";
+    getElement("paymentScreen").style.display = "none";
+    getElement("successScreen").style.display = "block";
 });
 
-$("downloadPrint").addEventListener("click", download);
+getElement("downloadPrint").addEventListener("click", downloadPrint);
 
 render();
