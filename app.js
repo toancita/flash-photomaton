@@ -67,8 +67,7 @@ const state = {
     withDate: true,
     selected: -1,
     coins: 0,
-    paid: false,
-    checkoutActive: false
+    paid: false
 };
 const canvas = $("preview"), ctx = canvas.getContext("2d");
 const layout = () => layouts.find(x => x.id === state.layoutId);
@@ -257,7 +256,6 @@ function readPhoto(file) {
         const image = new Image();
         image.onload = () => {
             try {
-                // Normalize to a local canvas, respecting EXIF orientation as decoded by the browser.
                 const max = 2400, ratio = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight)), c = document.createElement("canvas");
                 c.width = Math.max(1, Math.round(image.naturalWidth * ratio));
                 c.height = Math.max(1, Math.round(image.naturalHeight * ratio));
@@ -265,7 +263,7 @@ function readPhoto(file) {
                 URL.revokeObjectURL(url);
                 const data = c.toDataURL("image/png"), img = new Image();
                 img.onload = () => resolve({
-                    img, url: data, zoom: 1, rotation: 0, name: file.name, x: 0, y: 0
+                    img, url: data, zoom: 1, rotation: 0, x: 0, y: 0
                 });
                 img.onerror = reject;
                 img.src = data;
@@ -471,9 +469,6 @@ function drawCanvas() {
         ctx.font = "600 23px Arial,sans-serif";
         ctx.fillText(d, w / 2, y + (state.caption ? 105 : 83));
     }
-    if (!state.caption && !state.withDate) {
-        // A deliberately blank footer is kept to emulate real photobooth paper.
-    }
     canvas.style.aspectRatio = w + "/" + h;
     $("printDims").textContent = `${w} × ${h} PX`;
 }
@@ -490,19 +485,6 @@ function render() {
     $("payButtonText").textContent = state.paid ? "↓ Guardar mi tira" : "Imprimir mi tira";
     $("statusText").textContent = state.paid ? "IMPRESIÓN COMPLETADA" : ready ? "LISTA PARA IMPRIMIR" : `FALTAN ${l.count - photoCount()} FOTO(S)`;
     $("statusDot").classList.toggle("ready", ready);
-    const n = photoCount();
-    const messages = state.paid ? ["¡listo! ♡", "guarda tu tirita antes de irte. no tengo cajón de objetos perdidos.", "impresión terminada!"] : ready ? ["qué bonitas te quedaron!", "si ya están como quieres, ven a la ranura de las fichas.", "lista para imprimir"] : n ? ["recibido! ♡", `me ${l.count - n === 1 ? "falta una foto" : "faltan " + (l.count - n) + " fotos"}. puedes ir decorando mientras tanto.`, "recibiendo fotografías..."] : ["hola, soy flash! ♡", "una cabina que vive en internet. no tengo cámara, pero si me das tus fotos te las devuelvo en una tirita.", "esperando compañía..."];
-    const msg = $("boothMessage"), key = messages.join("|");
-    if (msg.dataset.key !== key) {
-        const b = document.createElement("b");
-        b.textContent = messages[0];
-        msg.replaceChildren(b, document.createTextNode(" " + messages[1]));
-        msg.dataset.key = key;
-    }
-    $("boothState").textContent = messages[2];
-    $("step1").className = "step " + (ready ? "done" : "active");
-    $("step2").className = "step " + (ready && !state.paid ? "active" : state.paid ? "done" : "");
-    $("step3").className = "step " + (state.paid ? "done" : "");
 }
 
 function download() {
@@ -543,7 +525,6 @@ function openCheckout() {
         return;
     }
     state.coins = 0;
-    state.checkoutActive = true;
     $("modalTitle").textContent = "flash!_coin_slot.exe";
     $("orderSummary").textContent = layout().name + " · " + layout().count + " fotos";
     $("orderPrice").textContent = layout().price + " fichas";
@@ -660,7 +641,6 @@ $("closeCheckout").addEventListener("click", closeCheckout);
 $("cancelPay").addEventListener("click", closeCheckout);
 $("backToEditor").addEventListener("click", closeCheckout);
 $("checkout").addEventListener("close", () => {
-    state.checkoutActive = false;
     if (!state.paid) {
         state.coins = 0;
     }
