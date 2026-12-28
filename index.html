@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="es">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta name="theme-color" content="#d9d7fa">
+        <title>flash! ♡ internet photo booth</title>
+        <link rel="stylesheet" href="styles.css">
+    </head>
+    <body>
+        <main>
+            <div class="welcome">
+                <div class="identity">
+                    <div class="eyebrow">☆ YOU FOUND A PHOTO BOOTH ON THE INTERNET ☆</div>
+                    <h1>flash!</h1><span class="logo-spark" aria-hidden="true">✦</span><span class="logo-sub">by toan.exe</span>
+                </div>                    
+            </div>
+            <div class="workspace">
+                <section class="panel editor" aria-label="Editor de photobooth">
+                    <div class="windowbar">
+                        <span>✿ photo_editor.exe</span>
+                        <span class="window-decoration" aria-hidden="true">
+                            <i>♡</i>
+                            <i>✧</i>
+                        </span>
+                    </div>
+                    <div class="panel-head">
+                        <div class="eyebrow">CUSTOMIZE YOUR PRINT</div>
+                        <h2>haz tu tirita!</h2>
+                        <p>Puedes venir sola, con alguien o con fotos de tu gato.</p>
+                    </div>
+                    <div class="section">
+                        <div class="sec-title">
+                            <h2>elige el papel</h2>
+                            <span class="kicker">01 / SIZE</span>
+                        </div>
+                        <div class="layout-options" id="layouts"></div>
+                    </div>
+                    <div class="section">
+                        <div class="sec-title">
+                            <h2>álbum de fotos <small id="countLabel">0 de 3</small></h2>
+                            <span class="kicker" id="layoutLabel">3 fotos</span>
+                        </div>
+                        <div class="upload-zone" id="dropZone">
+                            <div class="upload-content">
+                                <span class="upload-icon">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                        <rect x="3" y="3" width="18" height="18" rx="3"/>
+                                        <circle cx="9" cy="9" r="1.5"/>
+                                        <path d="m3 17 5-5 3 3 4-5 6 6"/>
+                                    </svg>
+                                </span>
+                                <div>
+                                    <strong>déjame tus fotos aquí ♡</strong>
+                                    <p>JPG / PNG / WEBP / otros</p>
+                                </div>
+                            </div>
+                            <button class="btn small" id="uploadBtn">＋ Abrir archivos</button>
+                            <input type="file" id="fileInput" accept="image/*" multiple hidden>
+                        </div>
+                        <div class="slots" id="slots"></div>
+                        <div class="slot-edit" id="slotEdit">
+                            <span id="editLabel">Foto</span>
+                            <label>Zoom <input id="zoom" type="range" min="1" max="2.5" step=".01" value="1"></label>
+                            <button class="iconbtn" id="rotate" title="Girar 90 grados" aria-label="Girar foto">↻</button>
+                            <button class="iconbtn" id="moveLeft" title="Mover antes" aria-label="Mover foto antes">←</button>
+                            <button class="iconbtn" id="moveRight" title="Mover después" aria-label="Mover foto después">→</button>
+                            <button class="iconbtn replace" id="replacePhoto" title="Reemplazar imagen" aria-label="Reemplazar imagen">Cambiar</button>
+                            <div class="crop-adjust">
+                                <label>Horizontal <input id="cropX" aria-label="Posición horizontal" type="range" min="-1" max="1" step=".02" value="0"></label>
+                                <label>Vertical <input id="cropY" aria-label="Posición vertical" type="range" min="-1" max="1" step=".02" value="0"></label>
+                            </div>
+                        </div>
+                        <p class="slot-note" id="slotNote" aria-live="polite">Arrastra las fotografías para cambiar el orden, o selecciona una para ajustarla.</p>
+                    </div>
+                    <div class="section">
+                        <div class="sec-title">
+                            <h2>ponle cosas bonitas</h2>
+                            <button class="reset" id="resetDesign">↺ Reset</button>
+                        </div>
+                        <div class="custom-grid">
+                            <div>
+                                <label class="control-label">Color del borde</label>
+                                <div class="swatches" id="swatches"></div>
+                            </div>
+                            <div>
+                                <label class="control-label">Filtro</label>
+                                <div class="pill-options" id="filters"></div>
+                            </div>
+                            <div>
+                                <label class="control-label">Decoración</label>
+                                <div class="pill-options" id="decorations"></div>
+                            </div>
+                            <div>
+                                <div class="labelrow">
+                                    <label class="control-label" for="caption">Texto</label>
+                                    <span class="kicker" id="charCount">0/28</span>
+                                </div>
+                                <input class="txt" id="caption" type="text" maxlength="28" placeholder="ej. no borres esto ♡">
+                                <label class="checkrow"><input id="dateToggle" type="checkbox" checked> Incluir fecha</label>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <aside class="preview-side" aria-label="Vista previa e impresión">
+                    <section class="machine">
+                        <div class="windowbar">
+                            <span>♡ flash!_preview.exe</span>
+                            <span class="window-decoration" aria-hidden="true">
+                                <i>♡</i>
+                                <i>✧</i>
+                            </span>
+                        </div>
+                        <div class="machine-top">
+                            <span class="machine-brand">FLASH! / MODEL 01</span>
+                            <small>PREVIEW</small>
+                            <div class="light-row">
+                                <span></span>
+                                <span></span>
+                                <span></span>
+                            </div>
+                        </div>
+                        <div class="machine-main">
+                            <div class="preview-display">
+                                <canvas class="preview-photo" id="preview" aria-label="Vista previa de tu tira de fotos"></canvas>
+                                <span class="preview-label">[ film preview ]</span>
+                            </div>
+                            <div class="machine-under">
+                                <span class="view-note" role="status"><i class="status-dot" id="statusDot"></i><span id="statusText">Esperando fotografías</span></span>
+                                <span class="machine-dims" id="printDims"></span>
+                            </div>
+                        </div>
+                        <div class="printer-lip" aria-hidden="true">
+                            <div class="print-slit"></div>
+                            <span>↑ PHOTO OUT</span>
+                        </div>
+                    </section>
+                    <section class="payment">
+                        <div class="pay-top">
+                            <div>
+                                <h2>pasa por caja ♡</h2>
+                                <p>DIGITAL PRINT / PNG</p>
+                            </div>
+                            <div class="price" id="price">3 <small>fichas</small></div>
+                        </div>
+                        <button class="btn primary pay-btn" id="checkoutBtn" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="5" y="2" width="14" height="6" rx="1"/>
+                                <rect x="3" y="8" width="18" height="10" rx="2"/>
+                                <path d="M7 14h10v8H7zM17 11h1"/>
+                            </svg>
+                            <span id="payButtonText">Imprimir mi tira</span>
+                        </button>
+                    </section>
+                </aside>
+            </div>
+        </main>
+        <footer>
+            <div class="footer-left">
+                <span class="tiny-stamp">MADE BY TOAN ♡</span>
+            </div>
+            <span>just pictures. / gracias por visitar.</span>
+        </footer>
+        <dialog id="checkout" aria-labelledby="modalTitle">
+            <div class="modal-header">
+                <h2 id="modalTitle">flash!_coin_slot.exe</h2>
+                <button class="modal-close" id="closeCheckout" aria-label="Cerrar">×</button>
+            </div>
+            <div class="modal-body">
+                <div id="paymentScreen">
+                    <p>¿Tienes fichas? Son gratis e infinitas. Dame unas cuantas y te imprimo algo bonito.</p>
+                    <div class="checkout-info">
+                        <span id="orderSummary">Tira clásica · 3 fotos</span>
+                        <b id="orderPrice">3 fichas</b>
+                    </div>
+                    <div class="coin-machine">
+                        <div class="coin-slot"></div>
+                        <div class="coin" aria-hidden="true">✦</div>
+                        <h3 id="coinMessage">0 de 3 fichas</h3>
+                        <div class="coin-track" aria-hidden="true" id="coinTrack"></div>
+                        <button class="btn" id="insertCoin">Insertar ficha</button>
+                    </div>
+                    <div class="modal-actions">
+                        <button class="btn" id="cancelPay">Volver</button>
+                        <button class="btn primary" id="printNow" disabled>Imprimir</button>
+                    </div>
+                </div>
+                <div class="success" id="successScreen">
+                    <div class="success-art" aria-hidden="true">✷</div>
+                    <h3>print complete! ♡</h3>
+                    <p>Ya está. No te olvides de llevártelas antes de irte.</p>
+                    <button class="btn primary" id="downloadPrint">↓ Guardar PNG</button>
+                    <button class="btn" id="backToEditor">Volver a la cabina</button>
+                </div>
+            </div>
+        </dialog>
+        <script src="app.js"></script>
+    </body>
+</html>
